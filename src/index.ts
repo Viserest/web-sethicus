@@ -1,15 +1,21 @@
 
 import { errorPage } from "webutils";
-
 import { routerHtml } from "./context";
-import "./pages";
+
+import { router as mainRouter } from "./main/pages";
+import { router as notesRouter } from  "./notes/pages";
+import { router as bibleRouter } from "./bible/pages";
+
+routerHtml.all("/*", mainRouter.fetch);
+routerHtml.all("/notes/*", notesRouter.fetch);
+routerHtml.all("/bible/*", bibleRouter.fetch);
 
 export const X_OPTIONS = {
 	// urls
 	BASE_URL: "https://sethicus.com/",
 	BASE_WWW_URL: "https://www.sethicus.com/",
 	// information
-	DESCRIPTION: "Seth Cooper",
+	DESCRIPTION: "Seth Cooper pursuing a Bachelor of Science in Cybersecurity from Kansas State University",
 	PHOTO_FAVICON: "./images/favicon.png",
 	PHOTO_FAVICON_APPLE: "./images/favicon-apple.png",
 };

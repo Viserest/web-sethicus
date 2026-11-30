@@ -1,9 +1,10 @@
 
 import { Node, table, tag } from "webutils";
-import { html } from "itty-router";
+import { AutoRouter, html } from "itty-router";
 
-import { routerHtml } from "./context";
-import { X_OPTIONS } from "./index";
+import { X_OPTIONS } from "../index";
+
+export const router = AutoRouter();
 
 interface Details {
 	title?: string;
@@ -53,42 +54,11 @@ function Page(details: Details, ...children: Node[]): Response {
 						tag("a", { "href": "/projects" }, "Projects"),
 					),
 				),
-				tag("hr", {}),
+				tag("hr"),
 				...children,
-				tag("hr", {}),
+				tag("hr"),
 				tag("div", { "id": "footer" },
-					tag("script", {},
-						`// Script for changing theme modes
-(function() {
-  const scriptE = document.currentScript;
-  const htmlE = document.documentElement;
-  const modeChangeE = document.createElement("a");
-  // Function to set theme
-  function setTheme(theme) {
-    if (theme === "light") {
-      window.localStorage.setItem("theme", "light");
-      htmlE.dataset.theme = "light";
-      modeChangeE.textContent = "Change to Dark Mode";
-    } else {
-      window.localStorage.setItem("theme", "dark");
-      htmlE.dataset.theme = "dark";
-      modeChangeE.textContent = "Change to Light Mode";
-    }
-  }
-  // Set to localstorage type
-  setTheme(window.localStorage.getItem("theme"));
-  // Change mode element
-  modeChangeE.style.cursor = "pointer";
-  modeChangeE.style.textDecoration = "underline";
-  modeChangeE.addEventListener("click", () => {
-  	if (htmlE.dataset.theme === "light") {
-  		setTheme("dark");
-    } else {
-  		setTheme("light");
-    }
-  });
-  scriptE.after(modeChangeE);
-})()`),
+					tag("script", { "src": "/js/theme.js" }),
 					tag("p", {}, "Site built by Seth Cooper"),
 				),
 			),
@@ -96,11 +66,11 @@ function Page(details: Details, ...children: Node[]): Response {
 	));
 }
 
-routerHtml.get("/", (req, env, ctx) => {
+router.get("/", (req, env, ctx) => {
 	return Page({});
 });
 
-routerHtml.get("/resume", (req, env, ctx) => {
+router.get("/resume", (req, env, ctx) => {
 	return Page({
 		title: "Resume",
 		url: "resume",
@@ -142,7 +112,7 @@ routerHtml.get("/resume", (req, env, ctx) => {
 				tag("h5", {}, "Work Experience"),
 				tag("p", {},
 					tag("b", {}, "Commercial Signs"),
-					tag("br", {}),
+					tag("br"),
 					"833 E. Crawford St.",
 				),
 				tag("ul", {},
@@ -153,7 +123,7 @@ routerHtml.get("/resume", (req, env, ctx) => {
 				),
 				tag("p", {},
 					tag("b", {}, "Coop's Pizzeria"),
-					tag("br", {}),
+					tag("br"),
 					"1219A W. Crawford St."
 				),
 				tag("ul", {},
@@ -193,7 +163,7 @@ routerHtml.get("/resume", (req, env, ctx) => {
 	);
 });
 
-routerHtml.get("/projects", (req, env, ctx) => {
+router.get("/projects", (req, env, ctx) => {
 	const GITHUB_BASE = "https://github.com/Viserest/";
 	return Page({
 		title: "Projects",
@@ -216,7 +186,6 @@ routerHtml.get("/projects", (req, env, ctx) => {
 				["Coops Pizzeria", "Typescript", "[1]", GITHUB_BASE + "web-coops", "https://coopspizzeria.com/"],
 				["JCB Photography", "Typescript", "[1]", GITHUB_BASE + "web-jaha", "https://jcbphotograph.com/"],
 				["Loren Holtberg", "Typescript", "[1]", GITHUB_BASE + "web-loren", ""],
-				["Consortiis", "Typescript", "[1]", GITHUB_BASE + "web-consortiis", ""],
 				// random
 				["Random"],
 				["Libweb", "C", "", GITHUB_BASE + "libweb", ""],
@@ -235,10 +204,10 @@ routerHtml.get("/projects", (req, env, ctx) => {
 				if (v.length === 1) {
 					return tag("tr", { "class": "u-full-width u-center" },
 						tag("td", {}, tag("h5", {}, v[0])),
-						tag("td", {}),
-						tag("td", {}),
-						tag("td", {}),
-						tag("td", {}),
+						tag("td"),
+						tag("td"),
+						tag("td"),
+						tag("td"),
 					);
 				}
 				return tag("tr", {},

@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "target": "ES6",
+    "module": "ESNext",               // ES Modules for browsers
+    "outDir": "./static/js",          // Output to static/js
+    "rootDir": "./src",               // Source directory
+    "strict": true,
+    "moduleResolution": "node",
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "declaration": false,             // Skip .d.ts files if not needed
+    "sourceMap": false,               // Generate sourcemaps
+    "types": ["@types/web"]
+  },
+  "include": ["src/**/*.browser.ts"]  // Only compile these files
+}

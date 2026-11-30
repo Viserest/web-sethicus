@@ -1,0 +1,66 @@
+3:Genesis 1:1
+1536:Exodus 1:1
+2749:Leviticus 1:1
+3608:Numbers 1:1
+4896:Deuteronomy 1:1
+5855:Joshua 1:1
+6513:Judges 1:1
+7131:Ruth 1:1
+7216:1 Samuel 1:1
+8026:2 Samuel 1:1
+8721:1 Kings 1:1
+9537:2 Kings 1:1
+10256:1 Chronicles 1:1
+11198:2 Chronicles 1:1
+12020:Ezra 1:1
+12300:Nehemiah 1:1
+12706:Esther 1:1
+12873:Job 1:1
+13943:Psalm 1:1
+16404:Proverbs 1:1
+17319:Ecclesiastes 1:1
+17541:Song of Solomon 1:1
+17658:Isaiah 1:1
+18950:Jeremiah 1:1
+20314:Lamentations 1:1
+20468:Ezekiel 1:1
+21741:Daniel 1:1
+22098:Hosea 1:1
+22295:Joel 1:1
+22368:Amos 1:1
+22514:Obadiah 1:1
+22535:Jonah 1:1
+22583:Micah 1:1
+22688:Nahum 1:1
+22735:Habakkuk 1:1
+22791:Zephaniah 1:1
+22844:Haggai 1:1
+22882:Zechariah 1:1
+23093:Malachi 1:1
+23148:Matthew 1:1
+24219:Mark 1:1
+24897:Luke 1:1
+26048:John 1:1
+26927:Acts 1:1
+27934:Romans 1:1
+28367:1 Corinthians 1:1
+28804:2 Corinthians 1:1
+29061:Galatians 1:1
+29210:Ephesians 1:1
+29365:Philippians 1:1
+29469:Colossians 1:1
+29564:1 Thessalonians 1:1
+29653:2 Thessalonians 1:1
+29700:1 Timothy 1:1
+29813:2 Timothy 1:1
+29896:Titus 1:1
+29942:Philemon 1:1
+29967:Hebrews 1:1
+30270:James 1:1
+30378:1 Peter 1:1
+30483:2 Peter 1:1
+30544:1 John 1:1
+30649:2 John 1:1
+30662:3 John 1:1
+30676:Jude 1:1
+30701:Revelation 1:1
