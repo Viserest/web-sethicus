@@ -83,10 +83,11 @@ fn page(details: Details, children: Vec<element::Element>) -> Result<Response> {
                 children,
                 tag!("hr"),
                 tag!("div", { "id": "footer" }, [
-                    tag!("script", { "src": "/js/theme.js" }),
+                    tag!("a", { "onclick": "Theme.setTheme(Theme.nextTheme(Theme.getTheme()))" }, ["Change Theme"]),
                     tag!("p", [ "Site built by Seth Cooper" ]),
                 ]),
             ]),
+            tag!("script", { "src": "/js/theme.js" }),
         ]),
     ])
     .to_html(&mut html);
