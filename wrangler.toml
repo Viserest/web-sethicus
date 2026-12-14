@@ -1,0 +1,15 @@
+name = "web-sethicus"
+main = "build/index.js"
+compatibility_date = "2026-12-13"
+
+[build]
+command = "cargo install -q \"worker-build@^0.9\" && worker-build --release"
+
+[assets]
+directory = "./static"
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "csigns"
+database_id = "a139dc01-59f1-4dfe-b308-fb1b90d54319"

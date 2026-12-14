@@ -1,5 +1,6 @@
 
-/* Theme is light */
+/* Theme is light, default */
+html,
 html[data-theme="light"] {
 	--bg: #efefef;
 	--bg-raised: #dddddd;
