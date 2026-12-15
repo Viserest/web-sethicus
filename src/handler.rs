@@ -3,9 +3,11 @@ use serde_json::Value as JsonValue;
 use std::pin::Pin;
 use std::{future::Future, sync::Arc};
 use uuid::Uuid;
+use worker::D1Database;
 use worker::{wasm_bindgen::JsValue, Request, Response, Result, RouteContext, Router};
 
 use crate::schema::User;
+use crate::{page_error, AppState};
 
 const TABLES: &[&str] = &[
     "account_user",
@@ -19,7 +21,7 @@ const TABLES: &[&str] = &[
     "media_library",
     "media_search",
     "password_entry",
-    "storage_doi",
+    "storage_dir",
     "storage_file",
     "storage_rev",
     "workout_exercise",
@@ -43,7 +45,7 @@ struct UpdatePayload {
     id_other: Option<Uuid>,
 }
 
-fn get_cookie(req: &Request, name: &str) -> Option<String> {
+pub fn get_cookie(req: &Request, name: &str) -> Option<String> {
     req.headers().get("Cookie").ok().flatten().and_then(|cookie_header| {
         cookie_header.split(';').find_map(|pair| {
             let trimmed = pair.trim();
@@ -57,7 +59,7 @@ fn get_cookie(req: &Request, name: &str) -> Option<String> {
     })
 }
 
-async fn current_user(req: &Request, db: &worker::D1Database) -> Result<User> {
+pub async fn current_user(req: &Request, db: &worker::D1Database) -> Result<User> {
     let Some(session_id) = get_cookie(req, "id_session") else {
         return Ok(User::default());
     };
@@ -67,20 +69,20 @@ async fn current_user(req: &Request, db: &worker::D1Database) -> Result<User> {
     Ok(user.unwrap_or_default())
 }
 
-fn get_query_param(req: &Request, key: &str) -> Result<Option<String>> {
+pub fn get_query_param(req: &Request, key: &str) -> Result<Option<String>> {
     let url = req.url()?;
     Ok(url.query_pairs().find(|(k, _)| k == key).map(|(_, v)| v.into_owned()))
 }
 
-fn resolve_owner_id(user: &User, id_other: Option<Uuid>, scope_self: &str, scope_other: &str) -> std::result::Result<Uuid, Response> {
+pub fn resolve_owner_id(user: &User, id_other: Option<Uuid>, scope_self: &str, scope_other: &str, path: String) -> Result<Uuid, Response> {
     if let Some(other_id) = id_other {
         if !user.has_scope(scope_other) {
-            return Err(Response::error("Forbidden: missing scope_other", 403).unwrap());
+            return Err(page_error(path, 403, "Forbidden: missing scope_other").unwrap());
         }
         Ok(other_id)
     } else {
         if !user.has_scope(scope_self) {
-            return Err(Response::error("Forbidden: missing scope_self", 403).unwrap());
+            return Err(page_error(path, 403, "Forbidden: missing scope_self").unwrap());
         }
         Ok(user.id().clone())
     }
@@ -88,51 +90,59 @@ fn resolve_owner_id(user: &User, id_other: Option<Uuid>, scope_self: &str, scope
 
 pub type HandlerFn<D> = Box<dyn Fn(Request, RouteContext<D>) -> Pin<Box<dyn Future<Output = Result<Response>> + 'static>>>;
 
-pub fn with_scope<D, F>(scope: impl Into<String>, route: F) -> HandlerFn<D>
+pub async fn load_db_user<D>(req: &Request, ctx: &RouteContext<D>) -> Result<(String, D1Database, User), Response> {
+    // URL
+    let Ok(url) = req.url() else {
+        return Err(Response::error("Error parsing url.", 500).unwrap());
+    };
+    let path = url.path().to_string();
+
+    // DB
+    let Ok(db) = ctx.d1("DB") else {
+        return Err(page_error(path.clone(), 500, "Internal Server Error").unwrap());
+    };
+
+    // User
+    let Ok(user) = current_user(req, &db).await else {
+        return Err(page_error(path, 500, "Internal Server Error").unwrap());
+    };
+
+    Ok((path, db, user))
+}
+
+pub fn with_scope<F>(scope: impl Into<String>, route: F) -> HandlerFn<AppState>
 where
-    D: 'static,
-    F: Fn(Request, RouteContext<D>) -> Result<Response> + 'static,
+    F: Fn(Request, RouteContext<AppState>) -> Result<Response> + 'static,
 {
-    let scope = scope.into();
-    let route = Arc::new(route);
-
-    Box::new(move |req, ctx| {
-        let scope = scope.clone();
-        let route = Arc::clone(&route);
-
-        Box::pin(async move {
-            let db = ctx.d1("DB")?;
-            let user = current_user(&req, &db).await?;
-
-            if !user.has_scope(&scope) {
-                return Response::error("Unauthorized: invalid scope", 401);
-            }
-
-            route(req, ctx)
-        })
+    with_scope_async(scope, move |req, ctx| {
+        let result = route(req, ctx);
+        Box::pin(async move { result })
     })
 }
 
-pub fn with_scope_async<D, F>(scope: impl Into<String>, route: F) -> HandlerFn<D>
+pub fn with_scope_async<F>(scope: impl Into<String>, route: F) -> HandlerFn<AppState>
 where
-    D: 'static,
-    F: Fn(Request, RouteContext<D>) -> Pin<Box<dyn Future<Output = Result<Response>> + 'static>> + 'static,
+    F: Fn(Request, RouteContext<AppState>) -> Pin<Box<dyn Future<Output = Result<Response>> + 'static>> + 'static,
 {
     let scope = scope.into();
     let route = Arc::new(route);
 
-    Box::new(move |req, ctx| {
+    Box::new(move |req, mut ctx| {
         let scope = scope.clone();
         let route = Arc::clone(&route);
 
         Box::pin(async move {
-            let db = ctx.d1("DB")?;
-            let user = current_user(&req, &db).await?;
+            let (path, db, user) = match load_db_user(&req, &ctx).await {
+                Ok((path, db, user)) => (path, db, user),
+                Err(res) => return Ok(res),
+            };
 
             if !user.has_scope(&scope) {
-                return Response::error("Unauthorized: invalid scope", 401);
+                return page_error(path, 401, "Unauthorized: invalid scope");
             }
 
+            ctx.data.db = Some(db);
+            ctx.data.user = Some(user);
             route(req, ctx).await
         })
     })
@@ -170,17 +180,24 @@ pub fn list<D: 'static>(table: impl Into<String>, scope: impl Into<String>) -> H
         let scope_other = format!("{}/other", scope);
 
         Box::pin(async move {
-            let db = ctx.d1("DB")?;
-            let user = current_user(&req, &db).await?;
+            let (path, db, user) = match load_db_user(&req, &ctx).await {
+                Ok((path, db, user)) => (path, db, user),
+                Err(res) => return Ok(res),
+            };
             if !validate_table_name(&table) {
-                return Response::error("Bad Request: invalid table name.", 404);
+                return page_error(path, 404, "Bad Request: invalid table name.");
             }
             let id_other_param = get_query_param(&req, "id_other")?;
-            let owner_id =
-                match resolve_owner_id(&user, id_other_param.map(|f| Uuid::parse_str(&f).ok()).flatten(), &scope_self, &scope_other) {
-                    Ok(id) => id,
-                    Err(resp) => return Ok(resp),
-                };
+            let owner_id = match resolve_owner_id(
+                &user,
+                id_other_param.map(|f| Uuid::parse_str(&f).ok()).flatten(),
+                &scope_self,
+                &scope_other,
+                path,
+            ) {
+                Ok(id) => id,
+                Err(resp) => return Ok(resp),
+            };
 
             let sql = format!("SELECT * FROM {table} WHERE user_id = ?");
             let params = [JsValue::from_str(&owner_id.to_string())];
@@ -202,14 +219,16 @@ pub fn create<D: 'static>(table: impl Into<String>, scope: impl Into<String>) ->
         let scope_other = format!("{}/other", scope);
 
         Box::pin(async move {
-            let db = ctx.d1("DB")?;
-            let user = current_user(&req, &db).await?;
+            let (path, db, user) = match load_db_user(&req, &ctx).await {
+                Ok((path, db, user)) => (path, db, user),
+                Err(res) => return Ok(res),
+            };
             if !validate_table_name(&table) {
-                return Response::error("Bad Request: invalid table name.", 404);
+                return page_error(path, 404, "Bad Request: invalid table name.");
             }
             let payload: CreatePayload = req.json().await?;
 
-            let owner_id = match resolve_owner_id(&user, payload.id_other, &scope_self, &scope_other) {
+            let owner_id = match resolve_owner_id(&user, payload.id_other, &scope_self, &scope_other, path) {
                 Ok(id) => id,
                 Err(resp) => return Ok(resp),
             };
@@ -249,17 +268,19 @@ pub fn read<D: 'static>(table: impl Into<String>, scope: impl Into<String>) -> H
         let scope_other = format!("{}/other", scope);
 
         Box::pin(async move {
-            let db = ctx.d1("DB")?;
-            let user = current_user(&req, &db).await?;
+            let (path, db, user) = match load_db_user(&req, &ctx).await {
+                Ok((path, db, user)) => (path, db, user),
+                Err(res) => return Ok(res),
+            };
             if !validate_table_name(&table) {
-                return Response::error("Bad Request: invalid table name.", 404);
+                return page_error(path, 404, "Bad Request: invalid table name.");
             }
 
             let id_other = get_query_param(&req, "id_other")?
                 .map(|s| Uuid::parse_str(&s).map_err(|_| worker::Error::RustError("Invalid id_other UUID".into())))
                 .transpose()?;
 
-            let owner_id = match resolve_owner_id(&user, id_other, &scope_self, &scope_other) {
+            let owner_id = match resolve_owner_id(&user, id_other, &scope_self, &scope_other, path.clone()) {
                 Ok(id) => id,
                 Err(resp) => return Ok(resp),
             };
@@ -271,7 +292,7 @@ pub fn read<D: 'static>(table: impl Into<String>, scope: impl Into<String>) -> H
                 let row: Option<JsonValue> = db.prepare(&sql).bind(&params)?.first(None).await?;
                 match row {
                     Some(item) => Response::from_json(&item),
-                    None => Response::error("Not Found", 404),
+                    None => page_error(path, 404, "Not Found"),
                 }
             } else {
                 let sql = format!("SELECT * FROM {table} WHERE user_id = ?");
@@ -294,17 +315,19 @@ pub fn update<D: 'static>(table: impl Into<String>, scope: impl Into<String>) ->
         let scope_other = format!("{}/other", scope);
 
         Box::pin(async move {
-            let db = ctx.d1("DB")?;
-            let user = current_user(&req, &db).await?;
+            let (path, db, user) = match load_db_user(&req, &ctx).await {
+                Ok((path, db, user)) => (path, db, user),
+                Err(res) => return Ok(res),
+            };
             if !validate_table_name(&table) {
-                return Response::error("Bad Request: invalid table name.", 404);
+                return page_error(path, 404, "Bad Request: invalid table name.");
             }
 
             let row_id_str = get_query_param(&req, "id")?.ok_or_else(|| worker::Error::RustError("Missing id query param".into()))?;
             let row_id = Uuid::parse_str(&row_id_str).map_err(|_| worker::Error::RustError("Invalid id UUID".into()))?;
 
             let payload: UpdatePayload = req.json().await?;
-            let owner_id = match resolve_owner_id(&user, payload.id_other, &scope_self, &scope_other) {
+            let owner_id = match resolve_owner_id(&user, payload.id_other, &scope_self, &scope_other, path.clone()) {
                 Ok(id) => id,
                 Err(resp) => return Ok(resp),
             };
@@ -322,7 +345,7 @@ pub fn update<D: 'static>(table: impl Into<String>, scope: impl Into<String>) ->
             }
 
             if sets.is_empty() {
-                return Response::error("No fields provided to update", 400);
+                return page_error(path, 400, "No fields provided to update");
             }
 
             params.push(JsValue::from_str(&row_id.to_string()));
@@ -333,7 +356,7 @@ pub fn update<D: 'static>(table: impl Into<String>, scope: impl Into<String>) ->
             let changes = res.meta()?.and_then(|m| m.changes).unwrap_or(0);
 
             if changes == 0 {
-                return Response::error("Not Found", 404);
+                return page_error(path, 404, "Not Found");
             }
 
             Response::from_json(&serde_json::json!({ "updated": changes }))
@@ -352,10 +375,12 @@ pub fn delete<D: 'static>(table: impl Into<String>, scope: impl Into<String>) ->
         let scope_other = format!("{}/other", scope);
 
         Box::pin(async move {
-            let db = ctx.d1("DB")?;
-            let user = current_user(&req, &db).await?;
+            let (path, db, user) = match load_db_user(&req, &ctx).await {
+                Ok((path, db, user)) => (path, db, user),
+                Err(res) => return Ok(res),
+            };
             if !validate_table_name(&table) {
-                return Response::error("Bad Request: invalid table name.", 404);
+                return page_error(path, 404, "Bad Request: invalid table name.");
             }
 
             let row_id_str = get_query_param(&req, "id")?.ok_or_else(|| worker::Error::RustError("Missing id query param".into()))?;
@@ -365,7 +390,7 @@ pub fn delete<D: 'static>(table: impl Into<String>, scope: impl Into<String>) ->
                 .map(|s| Uuid::parse_str(&s).map_err(|_| worker::Error::RustError("Invalid id_other UUID".into())))
                 .transpose()?;
 
-            let owner_id = match resolve_owner_id(&user, id_other, &scope_self, &scope_other) {
+            let owner_id = match resolve_owner_id(&user, id_other, &scope_self, &scope_other, path.clone()) {
                 Ok(id) => id,
                 Err(resp) => return Ok(resp),
             };
@@ -376,7 +401,7 @@ pub fn delete<D: 'static>(table: impl Into<String>, scope: impl Into<String>) ->
             let changes = res.meta()?.and_then(|m| m.changes).unwrap_or(0);
 
             if changes == 0 {
-                return Response::error("Not Found", 404);
+                return page_error(path, 404, "Not Found");
             }
 
             Response::from_json(&serde_json::json!({ "deleted": changes }))
