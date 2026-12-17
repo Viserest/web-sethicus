@@ -5,9 +5,17 @@ compatibility_date = "2026-12-13"
 [build]
 command = "cargo install -q \"worker-build@^0.9\" && worker-build --release"
 
+[observability.logs]
+enabled = false
+invocation_logs = true
+
 [assets]
 directory = "./static"
 binding = "ASSETS"
+
+[[kv_namespaces]]
+binding = "ID_SESSION_SCOPE"
+id = "4a33b79a073c42629dd264e22b2788da"
 
 [[d1_databases]]
 binding = "DB"

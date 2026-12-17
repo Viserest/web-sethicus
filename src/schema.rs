@@ -1,6 +1,56 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+macro_rules! table {
+    ($vis:vis enum $name:ident {
+        $($variant:ident => $value:literal),* $(,)?
+    }) => {
+        // remap the enum
+        $vis enum $name {
+            $($variant),*
+        }
+
+        impl $name {
+            // is_valid function
+            $vis fn is_valid(name: &str) -> bool {
+                [$($value),*].contains(&name)
+            }
+            // to_str function
+            $vis fn to_str(&self) -> &'static str {
+                match self {
+                    $(Self::$variant => $value),*
+                }
+            }
+        }
+    };
+}
+
+table!(
+    pub enum Tables {
+        AccountUser => "account_user",
+        AccountSession => "account_session",
+        BiblePerson => "bible_person",
+        BibleBook => "bible_book",
+        BibleChapter => "bible_chapter",
+        BibleVerse => "bible_verse",
+        BibleDefinition => "bible_definition",
+        BibleNote => "bible_note",
+        MediaLibrary => "media_library",
+        MediaMovie => "media_movie",
+        MediaShow => "media_show",
+        MediaEpisode => "media_episode",
+        MediaArtist => "media_artist",
+        MediaAlbum => "media_album",
+        MediaSong => "media_song",
+        PasswordEntry => "password_entry",
+        StorageDirectory => "storage_dir",
+        StorageFile => "storage_file",
+        StorageRevision => "storage_rev",
+        Workout => "workout_entry",
+        WorkoutExercise => "workout_exercise",
+    }
+);
+
 /*
  * User
  */
@@ -39,7 +89,7 @@ mod user {
         "ui/workout",
         "api/workout/exercise",
     ];
-    pub const DEFAULT_SCOPE: &[&str] = &[
+    pub const USER_SCOPE: &[&str] = &[
         "ui/home",
         "ui/resume",
         "ui/projects",
@@ -76,6 +126,21 @@ mod user {
         "ui/nutrition",
         "ui/workout",
         "api/workout/exercise",
+    ];
+    pub const DEFAULT_SCOPE: &[&str] = &[
+        "ui/home",
+        "ui/resume",
+        "ui/projects",
+        "ui/apps",
+        "api/health",
+        "ui/account",
+        "ui/bible",
+        "ui/media",
+        "ui/note",
+        "ui/password",
+        "ui/storage",
+        "ui/nutrition",
+        "ui/workout",
     ];
 
     #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -267,7 +332,7 @@ mod media {
         name: String,
     }
 
-    pub struct Music {
+    pub struct Song {
         id: Uuid,
         artist_id: Uuid,
         album_id: Uuid,

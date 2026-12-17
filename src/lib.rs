@@ -3,20 +3,33 @@ use std::{future::Future, pin::Pin, sync::OnceLock};
 use worker::*;
 
 use crate::{
-    handler::{with_scope, with_scope_async},
+    element::Element,
+    handler::{load_user, with_scope, with_scope_async},
+    page::{page, page_error},
     schema::User,
 };
 
+mod db;
 mod element;
 mod handler;
+mod page;
 mod schema;
 
 const BASE_URL: &str = "https://www.sethicus.com";
 const GITHUB_BASE: &str = "https://github.com/Viserest";
-const DESCRIPTION: &str = "Seth Cooper pursuing a Bachelor of Science in Cybersecurity from Kansas State University";
+const DESCRIPTION: &str =
+    "Seth Cooper pursuing a Bachelor of Science in Cybersecurity from Kansas State University";
 const PHOTO_FAVICON: &str = "./images/favicon.png";
 const PHOTO_FAVICON_APPLE: &str = "./images/favicon-apple.png";
+const SESSION_NAME: &str = "id_session";
 const SESSION_EXPIRE: u64 = 6 * 60 * 60;
+
+pub struct AppState {
+    path: Option<String>,
+    kv_id_session_scope: Option<KvStore>,
+    d1database: Option<D1Database>,
+    user: Option<User>,
+}
 
 pub fn unix_now() -> u64 {
     (js_sys::Date::now() / 1000.0) as u64
@@ -26,179 +39,6 @@ static START_TIME: OnceLock<u64> = OnceLock::new();
 
 fn start_time() -> u64 {
     *START_TIME.get_or_init(unix_now)
-}
-
-struct AppState {
-    db: Option<D1Database>,
-    user: Option<User>,
-}
-
-pub const HTTP_STATUS_MESSAGES: &[(u16, &str)] = &[
-    // 1xx Informational
-    (100, "Continue"),
-    (101, "Switching Protocols"),
-    (102, "Processing"),
-    (103, "Early Hints"),
-    // 2xx Success
-    (200, "OK"),
-    (201, "Created"),
-    (202, "Accepted"),
-    (203, "Non-Authoritative Information"),
-    (204, "No Content"),
-    (205, "Reset Content"),
-    (206, "Partial Content"),
-    (207, "Multi-Status"),
-    (208, "Already Reported"),
-    (226, "IM Used"),
-    // 3xx Redirection
-    (300, "Multiple Choices"),
-    (301, "Moved Permanently"),
-    (302, "Found"),
-    (303, "See Other"),
-    (304, "Not Modified"),
-    (305, "Use Proxy"),
-    (307, "Temporary Redirect"),
-    (308, "Permanent Redirect"),
-    // 4xx Client Errors
-    (400, "Bad Request"),
-    (401, "Unauthorized"),
-    (402, "Payment Required"),
-    (403, "Forbidden"),
-    (404, "Not Found"),
-    (405, "Method Not Allowed"),
-    (406, "Not Acceptable"),
-    (407, "Proxy Authentication Required"),
-    (408, "Request Timeout"),
-    (409, "Conflict"),
-    (410, "Gone"),
-    (411, "Length Required"),
-    (412, "Precondition Failed"),
-    (413, "Content Too Large"),
-    (414, "URI Too Long"),
-    (415, "Unsupported Media Type"),
-    (416, "Range Not Satisfiable"),
-    (417, "Expectation Failed"),
-    (418, "I'm a Teapot"),
-    (421, "Misdirected Request"),
-    (422, "Unprocessable Content"),
-    (423, "Locked"),
-    (424, "Failed Dependency"),
-    (425, "Too Early"),
-    (426, "Upgrade Required"),
-    (428, "Precondition Required"),
-    (429, "Too Many Requests"),
-    (431, "Request Header Fields Too Large"),
-    (451, "Unavailable For Legal Reasons"),
-    // 5xx Server Errors
-    (500, "Internal Server Error"),
-    (501, "Not Implemented"),
-    (502, "Bad Gateway"),
-    (503, "Service Unavailable"),
-    (504, "Gateway Timeout"),
-    (505, "HTTP Version Not Supported"),
-    (506, "Variant Also Negotiates"),
-    (507, "Insufficient Storage"),
-    (508, "Loop Detected"),
-    (510, "Not Extended"),
-    (511, "Network Authentication Required"),
-];
-
-pub fn status_message(code: u16) -> &'static str {
-    HTTP_STATUS_MESSAGES.iter().find(|(status, _)| *status == code).map(|(_, message)| *message).unwrap_or("Unknown Status")
-}
-
-fn page_error(url: impl Into<String>, status: u16, message: impl Into<String>) -> Result<Response> {
-    let url = url.into();
-    let title = format!("Error {} {}", status, status_message(status));
-    page(
-        // convert to error message
-        Some(title.clone()),
-        // escape this
-        Some(url.clone()),
-        vec![tag!("h2", [title]), tag!("p", [message.into()]), tag!("p", [url])],
-    )
-}
-
-fn page(title: Option<impl Into<String>>, url: Option<impl Into<String>>, children: Vec<element::Element>) -> Result<Response> {
-    let title = title.map(|f| format!("{} - ", f.into())).unwrap_or_default() + "Seth Cooper";
-    let url = BASE_URL.to_string() + &url.map(|f| format!("{} - ", f.into())).unwrap_or_default();
-    let mut html = String::with_capacity(256);
-    tag!("html", { "lang": "en" }, [
-        tag!("head", [
-            // page config
-            tag!("meta", { "charset": "utf-8" }),
-            tag!("meta", { "name": "viewport", "content": "width=device-width, initial-scale=1" }),
-            tag!("link", { "rel": "canonical", "href": &url }),
-            tag!("link", {
-                "rel": "icon",
-                "type": "image/png",
-                "sizes": "32x32",
-                "href": PHOTO_FAVICON,
-            }),
-            tag!("link", {
-                "rel": "apple-touch-icon",
-                "sizes": "180x180",
-                "href": PHOTO_FAVICON_APPLE,
-            }),
-            // social sharing
-            tag!("title", [ title.clone() ]),
-            tag!("meta", { "name": "description", "content": DESCRIPTION }),
-            tag!("meta", { "property": "og:title", "content": &title }),
-            tag!("meta", { "property": "og:description", "content": DESCRIPTION }),
-            tag!("meta", { "property": "og:url", "content": &url }),
-            tag!("meta", { "property": "og:type", "content": "website" }),
-            // stylesheets
-            tag!("link", { "rel": "stylesheet", "href": "/css/normalize.css" }),
-            tag!("link", { "rel": "stylesheet", "href": "/css/skeleton.css" }),
-            tag!("link", { "rel": "stylesheet", "href": "/css/style.css" }),
-        ]),
-        tag!("body", [
-            tag!("div", { "id": "entry" }, [
-                tag!("h1", [ "Seth Cooper" ]),
-                tag!("div", { "class": "row" }, [
-                    tag!("div", { "id": "links", "class": "two-thirds offset-by-two column" }, [
-                        tag!("a", { "href": "/" }, [ "Home" ]),
-                        tag!("a", { "href": "/resume" }, [ "Resume" ]),
-                        tag!("a", { "href": "/projects" }, [ "Projects" ]),
-                        tag!("a", { "href": "/apps" }, [ "Apps" ]),
-                    ]),
-                ]),
-                tag!("hr"),
-                children,
-                tag!("hr"),
-                tag!("div", { "id": "footer" }, [
-                    tag!("a", { "onclick": "Theme.setTheme(Theme.nextTheme(Theme.getTheme()))" }, ["Change Theme"]),
-                    tag!("p", [ "Site built by Seth Cooper" ]),
-                ]),
-            ]),
-            tag!("script", { "src": "/js/theme.js" }),
-        ]),
-    ])
-    .to_html(&mut html);
-    Response::from_html(html)
-}
-
-fn projects_table(name: &str, lang: &str, lib: &str, repo: &str, project: &str) -> element::Element {
-    let repo = if repo.is_empty() {
-        tag!("span")
-    } else {
-        tag!("a", { "href": repo }, [ "View" ])
-    };
-    let project = if project.is_empty() {
-        tag!("span")
-    } else {
-        tag!("a", { "href": project }, [ "View" ])
-    };
-    tag!(
-        "tr",
-        [
-            tag!("td", [name]),
-            tag!("td", [lang]),
-            tag!("td", [lib]),
-            tag!("td", [repo]),
-            tag!("td", [project]),
-        ]
-    )
 }
 
 #[event(fetch)]
@@ -290,7 +130,31 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
             ],
         )
     };
-    let projects = |_req, _ctx| {
+    let projects_table: Box<dyn Fn(&str, &str, &str, &str, &str) -> Element + 'static> = Box::new(
+        move |name: &str, lang: &str, lib: &str, repo: &str, project: &str| {
+            let repo = if repo.is_empty() {
+                tag!("span")
+            } else {
+                tag!("a", { "href": repo }, [ "View" ])
+            };
+            let project = if project.is_empty() {
+                tag!("span")
+            } else {
+                tag!("a", { "href": project }, [ "View" ])
+            };
+            tag!(
+                "tr",
+                [
+                    tag!("td", [name]),
+                    tag!("td", [lang]),
+                    tag!("td", [lib]),
+                    tag!("td", [repo]),
+                    tag!("td", [project]),
+                ]
+            )
+        },
+    );
+    let projects = move |_req, _ctx| {
         page(
             Some("Projects"),
             Some("/projects"),
@@ -357,8 +221,9 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
             ],
         )
     };
-    let account = Box::new(move |_req, ctx: RouteContext<AppState>| {
+    let account = Box::new(move |req, mut ctx: RouteContext<AppState>| {
         Box::pin(async move {
+            load_user(&req, &mut ctx);
             let Some(user) = ctx.data.user else {
                 return page_error("/account", 401, "Not logged in.");
             };
@@ -374,42 +239,8 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
             )
         }) as Pin<Box<dyn Future<Output = Result<Response>> + 'static>>
     });
-    let bible = |_req, _ctx| {
-        page(
-            Some("Bible"),
-            Some("/bible"),
-            vec![
-                tag!("h1", ["Bible"]),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-            ],
-        )
-    };
-    let media = |_req, _ctx| {
-        page(
-            Some("Media"),
-            Some("/media"),
-            vec![
-                tag!("h1", ["Media"]),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-            ],
-        )
-    };
+    let bible = |_req, _ctx| page(Some("Bible"), Some("/bible"), vec![tag!("h1", ["Bible"])]);
+    let media = |_req, _ctx| page(Some("Media"), Some("/media"), vec![tag!("h1", ["Media"])]);
     let notes = |_req, _ctx| {
         let mut a = String::new();
         tag!(
@@ -459,72 +290,28 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         page(
             Some("Password"),
             Some("/password"),
-            vec![
-                tag!("h1", ["Password"]),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-            ],
+            vec![tag!("h1", ["Password"])],
         )
     };
     let storage = |_req, _ctx| {
         page(
             Some("Storage"),
             Some("/storage"),
-            vec![
-                tag!("h1", ["Storage"]),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-            ],
+            vec![tag!("h1", ["Storage"])],
         )
     };
     let nutrition = |_req, _ctx| {
         page(
             Some("Nutrition"),
             Some("/nutrition"),
-            vec![
-                tag!("h1", ["Nutrition"]),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-            ],
+            vec![tag!("h1", ["Nutrition"])],
         )
     };
     let workout = |_req, _ctx| {
         page(
             Some("Workout"),
             Some("/workout"),
-            vec![
-                tag!("h1", ["Workout"]),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-                tag!("p"),
-            ],
+            vec![tag!("h1", ["Workout"])],
         )
     };
 
@@ -540,7 +327,12 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         }) as Pin<Box<dyn Future<Output = Result<Response>> + 'static>>
     });
 
-    let state = AppState { db: None, user: None };
+    let state = AppState {
+        path: None,
+        kv_id_session_scope: None,
+        d1database: None,
+        user: None,
+    };
 
     // Router
     Router::with_data(state)
@@ -552,35 +344,84 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         .get_async("/api/v1/health", with_scope_async("api/health", health))
         // account
         .get_async("/account", with_scope_async("ui/account", account))
-        .on_async("/api/v1/user", handler::on("account_user", "api/account/user"))
-        .on_async("/api/v1/session", handler::on("account_session", "api/account/session"))
+        .on_async(
+            "/api/v1/user",
+            handler::on("account_user", "api/account/user"),
+        )
+        .on_async(
+            "/api/v1/session",
+            handler::on("account_session", "api/account/session"),
+        )
         // bible
         .get_async("/bible", with_scope("ui/bible", bible))
-        .on_async("/api/v1/bible/book", handler::on("bible_book", "api/bible/book"))
-        .on_async("/api/v1/bible/chapter", handler::on("bible_chapter", "api/bible/chapter"))
-        .on_async("/api/v1/bible/verse", handler::on("bible_verse", "api/bible/verse"))
-        .on_async("/api/v1/bible/definition", handler::on("bible_definition", "api/bible/definition"))
-        .on_async("/api/v1/bible/person", handler::on("bible_person", "api/bible/person"))
-        .on_async("/api/v1/bible/note", handler::on("bible_note", "api/bible/note"))
+        .on_async(
+            "/api/v1/bible/person",
+            handler::on("bible_person", "api/bible/person"),
+        )
+        .on_async(
+            "/api/v1/bible/book",
+            handler::on("bible_book", "api/bible/book"),
+        )
+        .on_async(
+            "/api/v1/bible/chapter",
+            handler::on("bible_chapter", "api/bible/chapter"),
+        )
+        .on_async(
+            "/api/v1/bible/verse",
+            handler::on("bible_verse", "api/bible/verse"),
+        )
+        .on_async(
+            "/api/v1/bible/definition",
+            handler::on("bible_definition", "api/bible/definition"),
+        )
+        .on_async(
+            "/api/v1/bible/note",
+            handler::on("bible_note", "api/bible/note"),
+        )
         // media
         .get_async("/media", with_scope("ui/media", media))
-        .on_async("/api/v1/media/library", handler::on("media_library", "api/media/library"))
-        .on_async("/api/v1/media/search", handler::on("media_search", "api/media/search"))
-        // notes
-        .get_async("/note", with_scope("ui/note", notes))
+        .on_async(
+            "/api/v1/media/library",
+            handler::on("media_library", "api/media/library"),
+        )
+        .on_async(
+            "/api/v1/media/search",
+            handler::on("media_search", "api/media/search"),
+        )
         // password
         .get_async("/password", with_scope("ui/password", password))
-        .on_async("/api/v1/password/entry", handler::on("password_entry", "api/password/entry"))
+        .on_async(
+            "/api/v1/password/entry",
+            handler::on("password_entry", "api/password/entry"),
+        )
+        // notes
+        .get_async("/note", with_scope("ui/note", notes))
         // storage
         .get_async("/storage", with_scope("ui/storage", storage))
-        .on_async("/api/v1/storage/dir", handler::on("storage_dir", "api/storage/dir"))
-        .on_async("/api/v1/storage/file", handler::on("storage_file", "api/storage/file"))
-        .on_async("/api/v1/storage/rev", handler::on("storage_rev", "api/storage/rev"))
+        .on_async(
+            "/api/v1/storage/dir",
+            handler::on("storage_dir", "api/storage/dir"),
+        )
+        .on_async(
+            "/api/v1/storage/file",
+            handler::on("storage_file", "api/storage/file"),
+        )
+        .on_async(
+            "/api/v1/storage/rev",
+            handler::on("storage_rev", "api/storage/rev"),
+        )
         // nutrition
         .get_async("/nutrition", with_scope("ui/nutrition", nutrition))
         // workout
         .get_async("/workout", with_scope("ui/workout", workout))
-        .on_async("/api/v1/workout/exercise", handler::on("workout_exercise", "api/workout/exercise"))
+        .on_async(
+            "/api/v1/workout/entry",
+            handler::on("workout_entry", "api/workout/entry"),
+        )
+        .on_async(
+            "/api/v1/workout/exercise",
+            handler::on("workout_exercise", "api/workout/exercise"),
+        )
         .run(req, env)
         .await
 }
